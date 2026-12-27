@@ -581,6 +581,7 @@
     <div style="line-height:1.6">Le logiciel sera copié dans Program Files, un dossier protégé par Windows. Aucun autre programme ne pourra le remplacer sans votre accord.</div>
     <div style="line-height:1.6;color:var(--mut);margin-top:6px">Vos réglages et vos rapports de parties sont gardés.</div>
     <div class="field" style="margin-top:14px"><label>Lancer avec Windows, avec tous les capteurs</label><label class="switch"><input type="checkbox" id="installStartup" checked><span></span></label></div>
+    <div class="field" style="margin-top:8px" id="installPawnRow" hidden><label for="installPawn">Installer aussi PawnIO<div class="sub2">Pour les températures du processeur et de la carte mère. Ce pilote gratuit d'un autre auteur (namazso) est téléchargé par Windows. Certains jeux avec anti-triche peuvent le refuser.</div></label><label class="switch"><input type="checkbox" id="installPawn" checked><span></span></label></div>
     <div id="installMsg" style="color:var(--warn);margin-top:10px" hidden></div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button class="btn ghost" id="installLater">Plus tard</button><button class="btn" id="installGo">Installer</button></div>
   </div>
@@ -625,6 +626,7 @@ const rate = b => b == null ? '—' : b >= 1e6 ? fmt(b/1e6,1)+' Mo/s' : b >= 1e3
 const mbps = b => b == null ? '—' : `${fmt(b*8/1e6, b*8/1e6 < 10 ? 2 : 1)}<em>Mb/s</em>`;
 const time = t => new Date(t).toLocaleString('fr-FR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit'});
 
+let pawnio = {state:'missing', message:''}, bannerHtml = null;
 let settings = null, history = [], last = null, view = 'overview', isAdmin = false;
 const hist = {cpu:[], gpu:[], ssd:[], vrm:[], fps:[]}, N = 120;
 let lastHistTs = 0;
@@ -767,9 +769,13 @@ function render(s){
 
   // Bandeau d'information
   let banner = '';
+  const noTemp = s.cpu && s.cpu.temp == null;
   if (!s.isAdmin) banner = `<div class="banner"><div><b>Mode standard : certains capteurs sont masqués</b><span>Les températures du processeur, de la carte mère et des disques demandent les droits administrateur.</span></div><button class="btn" onclick="send({type:'relaunchAdmin'})">Relancer en administrateur</button></div>`;
-  else if (s.cpu && s.cpu.temp == null) banner = `<div class="banner"><div><b>Températures CPU indisponibles</b><span>Le pilote PawnIO n'est pas installé. Il est nécessaire pour lire le processeur et la carte mère (installation : <code>winget install namazso.PawnIO</code>).</span></div></div>`;
-  $('banner').innerHTML = banner; $('banner').hidden = !banner;
+  else if (pawnio.state === 'installing') banner = `<div class="banner"><div><b>Installation de PawnIO…</b><span>Les températures du processeur et de la carte mère apparaîtront ensuite.</span></div></div>`;
+  else if (noTemp && pawnio.state === 'reboot') banner = `<div class="banner"><div><b>Redémarrage nécessaire</b><span>${esc(pawnio.message) || "Redémarrez le PC pour terminer l'installation de PawnIO."}</span></div></div>`;
+  else if (noTemp && pawnio.state === 'installed') banner = `<div class="banner"><div><b>Températures CPU indisponibles</b><span>PawnIO est installé. Si elles n'apparaissent pas dans quelques secondes, redémarrez le PC.</span></div></div>`;
+  else if (noTemp) banner = `<div class="banner"><div><b>${pawnio.state === 'error' ? "PawnIO n'a pas pu être installé" : 'Températures CPU indisponibles'}</b><span>${pawnio.state === 'error' ? esc(pawnio.message) : "Il manque PawnIO, un pilote gratuit d'un autre auteur (namazso), pour lire le processeur et la carte mère. Certains jeux avec anti-triche peuvent le refuser."}</span></div><button class="btn" onclick="send({type:'installPawnio'})">${pawnio.state === 'error' ? 'Réessayer' : 'Installer PawnIO'}</button></div>`;
+  if (banner !== bannerHtml) { $('banner').innerHTML = bannerHtml = banner; $('banner').hidden = !banner; } // un clic en cours n'est pas perdu
 
   // En-tête
   const lvl = s.status?.level || 'ok';
@@ -1013,14 +1019,14 @@ $('updCheck').onclick = () => send({type:'checkUpdate'});
 /* Installation dans Program Files */
 let installed = true, installAsked = false;
 const setInstalling = on => { $('installGo').disabled = $('installLater').disabled = on; $('installGo').textContent = on ? 'Installation…' : 'Installer'; };
-const openInstall = () => { $('installLogo').src = logoSrc(); $('installMsg').hidden = true; setInstalling(false); $('install').hidden = false; };
+const openInstall = () => { $('installLogo').src = logoSrc(); $('installMsg').hidden = true; $('installPawnRow').hidden = pawnio.state !== 'missing'; setInstalling(false); $('install').hidden = false; };
 function renderInstall(){
   $('installBanner').hidden = installed;
   $('installBanner').innerHTML = installed ? '' : `<div class="banner"><div><b>Installation conseillée</b><span>Installez le logiciel pour le protéger et le lancer avec Windows, avec tous les capteurs.</span></div><button class="btn" onclick="openInstall()">Installer</button></div>`;
   if (!installed && !installAsked) { installAsked = true; openInstall(); }
 }
 $('installLater').onclick = () => $('install').hidden = true;
-$('installGo').onclick = () => { $('installMsg').hidden = true; setInstalling(true); send({type:'install', startup: $('installStartup').checked}); };
+$('installGo').onclick = () => { $('installMsg').hidden = true; setInstalling(true); send({type:'install', startup: $('installStartup').checked, pawnio: !$('installPawnRow').hidden && $('installPawn').checked}); };
 
 /* À propos */
 let notes = '';
@@ -1281,7 +1287,7 @@ function handle(m){
   switch (m.type) {
     case 'snapshot': render(m.data); break;
     case 'init':
-      settings = m.settings; setTheme(settings.theme); history = m.history || []; startup = m.startup; isAdmin = m.isAdmin;
+      settings = m.settings; setTheme(settings.theme); history = m.history || []; startup = m.startup; isAdmin = m.isAdmin; pawnio = m.pawnio || pawnio;
       $('version').textContent = $('updVersion').textContent = (m.version || '').split('+')[0];
       notes = m.notes || ''; installed = m.installed !== false; renderInstall(); renderSettings(); renderHistory(); break;
     case 'alert': history.unshift(m.data); if (history.length > 300) history.length = 300; renderHistory(); break;
@@ -1290,6 +1296,7 @@ function handle(m){
       setInstalling(false);
       $('installMsg').textContent = m.state === 'error' ? 'Installation impossible : ' + m.message : 'Installation annulée : Windows a besoin de votre accord.';
       $('installMsg').hidden = false; break;
+    case 'pawnio': pawnio = m.data; if (last) render(last); break;
     case 'update': update = m.data; renderUpdate(); break;
     case 'phone': phone = m.data; renderPhone(); break;
     case 'games': games = m.data || []; if (view === 'games') renderGames(); renderLive(last); break;

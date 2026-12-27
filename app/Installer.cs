@@ -149,11 +149,12 @@ static class Installer
 
     /// <summary>Demande l'installation depuis l'interface. true = l'installation est faite, cette instance doit se fermer.</summary>
     /// <exception cref="InvalidOperationException">Installation impossible (message à afficher).</exception>
-    public static async Task<bool> RequestAsync(bool startup)
+    public static async Task<bool> RequestAsync(bool startup, bool pawnIo)
     {
         var psi = new ProcessStartInfo(Exe) { UseShellExecute = !CanWrite, WorkingDirectory = Environment.SystemDirectory };
         psi.ArgumentList.Add("--install");
         if (startup) psi.ArgumentList.Add("--startup");
+        if (pawnIo) psi.ArgumentList.Add("--pawnio");
         if (!CanWrite) psi.Verb = "runas";
         try
         {
@@ -166,7 +167,8 @@ static class Installer
     }
 
     /// <summary>« --install » : copie le logiciel, crée les raccourcis puis lance la version installée.</summary>
-    public static int Install(bool startup)
+    /// <param name="pawnIo">La version installée installera aussi PawnIO, une fois ouverte.</param>
+    public static int Install(bool startup, bool pawnIo)
     {
         if (!CanWrite || IsInstalled) return 1;
         if (Taken) return 2;
@@ -198,6 +200,7 @@ static class Installer
         psi.ArgumentList.Add("--relaunch");
         psi.ArgumentList.Add("--installed");
         if (startup) psi.ArgumentList.Add("--startup");
+        if (pawnIo) psi.ArgumentList.Add("--pawnio");
 #if DEBUG
         if (TestRoot != null) { psi.ArgumentList.Add("--test"); psi.ArgumentList.Add("--standard"); }
 #endif

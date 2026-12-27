@@ -16,7 +16,7 @@ Surveillance du PC (températures, charges, ventilateurs, disques, réseau) avec
 - Réglages et historique : `%APPDATA%\Sentinel Control Center\`.
 
 ## Capteurs complets
-Températures CPU / carte mère / disques : lancer en **administrateur** et installer le pilote PawnIO :
+Températures CPU / carte mère / disques : lancer en **administrateur** et installer le pilote gratuit PawnIO. Sentinel le propose pendant son installation, puis avec le bouton « Installer PawnIO » de la Vue d'ensemble. À la main :
 
 ```powershell
 winget install namazso.PawnIO

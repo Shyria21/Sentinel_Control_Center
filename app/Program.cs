@@ -33,7 +33,7 @@ static class Program
         // Lancé par l'ancienne version après téléchargement : prend sa place puis la relance.
         if (args.Length >= 1 && args[0] == "--apply-update") return Updater.Apply(args);
 
-        if (args.Contains("--install")) return Installer.Install(args.Contains("--startup"));
+        if (args.Contains("--install")) return Installer.Install(args.Contains("--startup"), args.Contains("--pawnio"));
         if (args.Contains("--uninstall")) return Installer.Uninstall(args.Contains("--quiet"));
 
         bool tray = args.Contains("--tray");

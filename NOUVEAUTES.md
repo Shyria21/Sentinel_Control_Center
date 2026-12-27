@@ -1,3 +1,2 @@
-- Carte « Périphériques » : appareils Bluetooth de toutes marques (manette, écouteurs, souris…), s'ils donnent leur batterie à Windows
-- L'alerte et la petite fenêtre de batterie faible marchent aussi pour eux
-- Nouveaux dessins : manette, écouteurs, enceinte, téléphone, volant, webcam, micro
+- PawnIO, le pilote des températures du processeur et de la carte mère, peut s'installer en même temps que Sentinel
+- S'il manque, un bouton « Installer PawnIO » remplace la commande à taper

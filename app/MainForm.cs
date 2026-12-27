@@ -33,6 +33,8 @@ public sealed class MainForm : Form
     readonly GHub _ghub = new();
     readonly BluetoothBatteries _bluetooth = new();
     readonly Updater _updater = new();
+    readonly PawnIo _pawnIo = new();
+    volatile bool _reopenSensors; // PawnIO vient d'être installé
     readonly PhoneServer _phone = new();
     string _phoneSent = "";
     string? _updateAnnounced;
@@ -107,6 +109,7 @@ public sealed class MainForm : Form
                 _alerts.Info("app.installed", "Installation terminée",
                     err ?? "Sentinel est installé dans Program Files. Vous pouvez supprimer le fichier téléchargé.");
                 SendInit();
+                if (argv.Contains("--pawnio")) InstallPawnIo();
             }
             await Task.Run(() => { Updater.CleanUp(); Installer.Refresh(); });
             await Task.Delay(TimeSpan.FromSeconds(5), _cts.Token);
@@ -159,12 +162,24 @@ public sealed class MainForm : Form
 
     bool _installing;
 
-    async void InstallApp(bool startup)
+    async void InstallPawnIo()
+    {
+        if (_pawnIo.Current.State is "installing" or "installed") return;
+        await _pawnIo.InstallAsync(() => Post(new { type = "pawnio", data = _pawnIo.Current }));
+        if (_quitting) return;
+        var r = _pawnIo.Current;
+        if (r.State == "installed") _reopenSensors = true;
+        _alerts.Info("app.pawnio", r.State switch { "installed" => "PawnIO installé", "reboot" => "Redémarrage nécessaire", _ => "PawnIO non installé" },
+            r.State == "installed" ? "Les températures du processeur et de la carte mère vont apparaître."
+            : r.Message.Length > 0 ? r.Message : "Redémarrez le PC pour terminer l'installation de PawnIO.");
+    }
+
+    async void InstallApp(bool startup, bool pawnIo)
     {
         if (_installing || Installer.IsInstalled) return;
         _installing = true;
         string state = "cancelled", message = "";
-        try { if (await Installer.RequestAsync(startup)) { Quit(); return; } }
+        try { if (await Installer.RequestAsync(startup, pawnIo)) { Quit(); return; } }
         catch (Exception ex) { state = "error"; message = ex.Message; }
         _installing = false;
         Post(new { type = "install", state, message });
@@ -460,7 +475,17 @@ public sealed class MainForm : Form
             do
             {
                 Snapshot snap;
-                try { snap = await Task.Run(_hw.Read); }
+                try
+                {
+                    if (_reopenSensors) // les capteurs ouverts avant l'installation du pilote ne le voient pas
+                    {
+                        var before = _hw;
+                        _hw = null;
+                        await Task.Run(() => { before?.Dispose(); _hw = new HardwareService(); });
+                        _reopenSensors = false;
+                    }
+                    snap = await Task.Run(_hw!.Read);
+                }
                 catch { continue; }
                 snap.Fps = _fps.Sample();
                 snap.FpsGame = _fps.Game;
@@ -669,7 +694,10 @@ public sealed class MainForm : Form
                     InstallUpdate();
                     break;
                 case "install":
-                    InstallApp(root.GetProperty("startup").GetBoolean());
+                    InstallApp(root.GetProperty("startup").GetBoolean(), root.TryGetProperty("pawnio", out var pw) && pw.GetBoolean());
+                    break;
+                case "installPawnio":
+                    InstallPawnIo();
                     break;
                 case "openDiscord":
                     // Par l'Explorateur : le navigateur ne s'ouvre pas en administrateur.
@@ -738,6 +766,7 @@ public sealed class MainForm : Form
             startup = Startup.IsEnabled(),
             isAdmin = HardwareService.IsAdmin,
             installed = Installer.IsInstalled,
+            pawnio = _pawnIo.Current,
             version = Application.ProductVersion,
             notes = ReleaseNotes,
         });
